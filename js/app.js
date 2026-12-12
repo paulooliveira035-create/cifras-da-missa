@@ -1,6 +1,6 @@
-import * as db from './db.js?v=5';
-import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=5';
-import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=5';
+import * as db from './db.js?v=6';
+import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=6';
+import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=6';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -147,19 +147,57 @@ const autorBusca = a => /\d+,\d/.test(a || '') ? '' : (a || '').replace(/\b(L\s*
 const linkCifra = c => 'https://www.google.com/search?q=' + encodeURIComponent(`cifra ${c.titulo} ${autorBusca(c.autor)} site:cifraclub.com.br`);
 const linkYt = c => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.titulo} ${autorBusca(c.autor)} canto missa`);
 
+// ---------- letra organizada para quem canta ----------
+// Junta as linhas quebradas do PDF, separa as frases pelo "/", destaca o número
+// do verso e marca o refrão (estrofe sem número num canto que tem versos numerados).
+function estrofesDe(texto) {
+  const est = [];
+  let cur = null;
+  const comBarras = /\s\/\s|\/\s*$|^\s*\//m.test(texto || '');
+  for (const raw of clean(texto).split('\n')) {
+    const l = raw.trim();
+    if (!l) { cur = null; continue; }
+    const num = l.match(/^(\d{1,2})\s*[.)-]\s*(.*)$/);
+    const bala = /^[•·]\s*/.test(l); // estrofe do salmo
+    // No texto do folheto (com "/"), frase que terminou com ponto e linha nova com maiúscula = outro bloco (ex.: o refrão)
+    const ult = cur?.linhas[cur.linhas.length - 1] || '';
+    const quebra = comBarras && cur && /[.!?)]$/.test(ult) && /^[A-ZÀ-Ý"“]/.test(l);
+    if (num || bala || !cur || quebra) { cur = { num: num ? num[1] : '', verso: !!(num || bala), linhas: [] }; est.push(cur); }
+    cur.linhas.push(num ? num[2] : l.replace(/^[•·]\s*/, ''));
+  }
+  return est.map(e => {
+    let linhas = e.linhas;
+    if (linhas.some(l => l.includes('/'))) {
+      // "//:" e "://" são sinais de repetição: viram ‖: e :‖ para não se confundir com "/"
+      const t = linhas.join(' ').replace(/\/\/\s*:/g, '‖:').replace(/:\s*\/\//g, ':‖');
+      linhas = t.split(/\s*\/\s*/);
+    }
+    return { num: e.num, verso: e.verso, linhas: linhas.map(l => l.trim()).filter(Boolean) };
+  }).filter(e => e.linhas.length);
+}
+function letraHtml(texto, fraca = false) {
+  const est = estrofesDe(texto);
+  if (!est.length) return '';
+  const temVerso = est.some(e => e.verso);
+  return `<div class="letra${fraca ? ' fromPdf' : ''}">${est.map(e => {
+    const refrao = temVerso && !e.verso;
+    return `<div class="estrofe${refrao ? ' refrao' : ''}">${e.num ? `<span class="num">${e.num}</span>` : ''}${e.linhas.map(l => `<span class="ln">${esc(l)}</span>`).join('')}</div>`;
+  }).join('')}</div>`;
+}
+
 // ---------- corpo de um canto (cifra ou letra) ----------
 function corpoCanto(c, st, leitura = false) {
   if (!c) return `<p class="empty">Canto não encontrado na biblioteca.</p>`;
   if (pref.modo === 'cantor') {
     const l = c.letra || lyricsFromCifra(c.cifra);
-    return l ? `<p class="letra">${esc(l)}</p>` : `<p class="empty">Ainda sem letra para este canto.</p>`;
+    return l ? letraHtml(l) : `<p class="empty">Ainda sem letra para este canto.</p>`;
   }
   if (c.cifra) {
     return `<pre class="cifra">${renderCifra(c.cifra, st).map(l => (l.chord ? `<span class="c">${esc(l.text)}</span>` : esc(l.text))).join('\n')}</pre>`;
   }
-  if (leitura) return c.letra ? `<p class="letra fromPdf">${esc(c.letra)}</p>` : '<p class="empty">Ainda sem cifra.</p>';
+  if (leitura) return c.letra ? letraHtml(c.letra, true) : '<p class="empty">Ainda sem cifra.</p>';
   return `<p class="empty"><b>Sem cifra ainda.</b> Procure no Cifra Club, copie e toque em “Colar cifra”. Depois ela aparece aqui para todo mundo.</p>
-    ${c.letra ? `<p class="letra fromPdf">${esc(c.letra)}</p>` : ''}
+    ${c.letra ? letraHtml(c.letra, true) : ''}
     <div class="links"><a href="${linkCifra(c)}" target="_blank" rel="noopener">Procurar no Cifra Club</a><a href="${linkYt(c)}" target="_blank" rel="noopener">Ouvir no YouTube</a></div>`;
 }
 

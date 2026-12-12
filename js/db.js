@@ -1,7 +1,7 @@
 // Acesso aos dados. Usa o Supabase quando config.js está preenchido;
 // senão, um modo demonstração que guarda tudo no próprio aparelho.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js?v=5';
-import { norm } from './parse.js?v=5';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js?v=6';
+import { norm } from './parse.js?v=6';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_ANON_KEY;
 
