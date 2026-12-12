@@ -1,6 +1,6 @@
-import * as db from './db.js?v=2';
-import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=2';
-import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=3';
+import * as db from './db.js?v=4';
+import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=4';
+import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=4';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -43,10 +43,38 @@ function ferramentas(on) {
   const el = $('#hdtools');
   if (!on) { el.innerHTML = ''; return; }
   const m = pref.modo;
-  el.innerHTML = `<button data-modo="musico" aria-pressed="${m === 'musico'}" title="Modo músico: com cifra">Cifra</button>`
-    + `<button data-modo="cantor" aria-pressed="${m === 'cantor'}" title="Modo cantor: só a letra">Letra</button>`
-    + `<button data-fs="-1" aria-label="Diminuir letra">A−</button><button data-fs="1" aria-label="Aumentar letra">A+</button>`;
+  el.innerHTML = `<div class="seg"><button data-modo="musico" aria-pressed="${m === 'musico'}" title="Modo músico: com cifra">Cifra</button>`
+    + `<button data-modo="cantor" aria-pressed="${m === 'cantor'}" title="Modo cantor: só a letra">Letra</button></div>`
+    + `<button class="fs" data-fs="-1" aria-label="Diminuir letra">A−</button><button class="fs" data-fs="1" aria-label="Aumentar letra">A+</button>`;
 }
+
+// ---------- menu lateral (☰) ----------
+// itens: [{momento, titulo}] da missa aberta; clicar leva ao canto
+const drawer = $('#drawer'), shade = $('#shade'), hamb = $('#hamb');
+function abrirMenu(abrir) {
+  drawer.hidden = shade.hidden = !abrir;
+  hamb.setAttribute('aria-expanded', abrir);
+  if (abrir) drawer.querySelector('a,button')?.focus();
+}
+function menuLateral(itens = []) {
+  hamb.hidden = !db.me;
+  drawer.innerHTML = (itens.length ? `<div class="dh">Cantos da missa</div>${itens.map((x, i) =>
+    `<button data-ir="${i}">${esc(x.momento)}<small>${esc(x.titulo)}</small></button>`).join('')}<hr>` : '')
+    + `<div class="dh">Ir para</div><a href="#/">Missas</a><a href="#/biblioteca">Biblioteca de cantos</a><a href="#/nova">Nova missa (enviar PDF)</a>`;
+}
+hamb.onclick = () => abrirMenu(drawer.hidden);
+shade.onclick = () => abrirMenu(false);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !drawer.hidden) abrirMenu(false); });
+drawer.addEventListener('click', e => {
+  const b = e.target.closest('[data-ir],a'); if (!b) return;
+  abrirMenu(false);
+  if (b.dataset.ir !== undefined) {
+    const s = app.querySelector(`.song[data-i="${b.dataset.ir}"]`);
+    if (s) setTimeout(() => s.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+  }
+});
+// "Lc 1,46-48", "Sl 145", "(Sl 24)": referência bíblica não aparece no canto
+const ehReferencia = a => /\d+\s*,\s*\d/.test(a || '') || /^\(?\s*(sl|salmo)\s*\d/i.test(a || '');
 $('#hdtools').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   if (b.dataset.modo) { pref.modo = b.dataset.modo; ferramentas(true); rerender(); }
@@ -134,12 +162,18 @@ function corpoCanto(c, st) {
     <div class="links"><a href="${linkCifra(c)}" target="_blank" rel="noopener">Procurar no Cifra Club</a><a href="${linkYt(c)}" target="_blank" rel="noopener">Ouvir no YouTube</a></div>`;
 }
 
-function ferramentasTom(c, st) {
-  if (!c || pref.modo === 'cantor') return '';
-  if (!c.cifra) return `<div class="tools"><span class="spacer"></span><button class="main" data-a="cifra">Colar cifra</button></div>`;
-  const k = keyOf(c.cifra, st);
-  return `<div class="tools"><button data-a="tom" data-d="-1" aria-label="Descer meio tom">−</button><span class="key">Tom: <b>${esc(k.atual || '?')}</b></span><button data-a="tom" data-d="1" aria-label="Subir meio tom">+</button>
-    <button data-a="tom0">Original${k.original && st ? ' (' + esc(k.original) + ')' : ''}</button><span class="spacer"></span><button data-a="cifra">Editar cifra</button></div>`;
+// Barra compacta: opções (se houver) + tom + editar cifra
+function barra(c, st, opcoes = '') {
+  let tom = '';
+  if (c && !c.cifra) tom = `<span class="spacer"></span><button class="main sm ed" data-a="cifra">Colar cifra</button>`;
+  else if (c) {
+    const k = keyOf(c.cifra, st);
+    tom = `<span class="tom"><button data-a="tom" data-d="-1" aria-label="Descer meio tom">−</button><span class="key" title="Tom">${esc(k.atual || '?')}</span><button data-a="tom" data-d="1" aria-label="Subir meio tom">+</button></span>`
+      + (st ? `<button class="sm ghost ed" data-a="tom0" title="Voltar ao tom original">Original (${esc(k.original)})</button>` : '')
+      + `<span class="spacer"></span><button class="sm ghost ed" data-a="cifra" aria-label="Editar cifra" title="Editar cifra">✎</button>`;
+  }
+  if (pref.modo === 'cantor' && !opcoes) return '';
+  return `<div class="bar">${opcoes}${pref.modo === 'cantor' ? '' : tom}</div>`;
 }
 
 // =====================================================================
@@ -148,7 +182,7 @@ function ferramentasTom(c, st) {
 
 // ---------- login ----------
 function telaLogin() {
-  titulo(''); ferramentas(false); rerender = () => {};
+  titulo(''); ferramentas(false); rerender = () => {}; menuLateral();
   app.innerHTML = `<div class="card" style="max-width:460px;margin:30px auto">
     <h2>Entrar</h2>
     <p class="muted">Use o e-mail e a senha que você recebeu de quem cuida do app.</p>
@@ -170,7 +204,7 @@ const abas = atual => `<nav class="tabs"><a href="#/" ${atual === 'missas' ? 'ar
 
 // ---------- lista de missas ----------
 async function telaMissas() {
-  titulo(''); ferramentas(false); rerender = () => {};
+  titulo(''); ferramentas(false); rerender = () => {}; menuLateral();
   const [missas, nomes] = await Promise.all([db.listMissas(), db.perfis()]);
   app.innerHTML = `${db.DEMO ? '<p class="notice"><b>Modo demonstração.</b> Os dados ficam só neste aparelho até o app ser ligado ao Supabase.</p>' : ''}
     ${abas('missas')}
@@ -178,7 +212,7 @@ async function telaMissas() {
     <div class="list">${missas.map(m => `<a class="item" href="#/missa/${m.id}"><span class="grow"><b>${esc(m.titulo)}</b><span class="muted small">${fmtData(m.data) || 'sem data'}${nomes[m.criada_por] ? ' · enviada por ' + esc(nomes[m.criada_por]) : ''}</span></span><span aria-hidden="true">›</span></a>`).join('')
       || '<p class="empty">Nenhuma missa ainda. Envie o PDF do folheto para começar.</p>'}</div>
     <p class="muted small" style="margin-top:28px">Você entrou como <b>${esc(db.me.nome)}</b>${db.me.email ? ' (' + esc(db.me.email) + ')' : ''}.
-      <button id="nome" style="min-height:32px;font-size:13px">Mudar meu nome</button>${db.DEMO ? '' : ' <button id="senha" style="min-height:32px;font-size:13px">Mudar minha senha</button> <button id="sair" style="min-height:32px;font-size:13px">Sair</button>'}</p>`;
+      <button id="nome" class="sm ghost">Mudar meu nome</button>${db.DEMO ? '' : ' <button id="senha" class="sm ghost">Mudar minha senha</button> <button id="sair" class="sm ghost">Sair</button>'}</p>`;
   const sn = $('#senha');
   if (sn) sn.onclick = () => {
     let fecharModal;
@@ -200,7 +234,7 @@ async function telaMissas() {
 
 // ---------- nova missa: enviar PDF ----------
 function telaNova() {
-  titulo('Nova missa'); ferramentas(false); rerender = () => {};
+  titulo('Nova missa'); ferramentas(false); rerender = () => {}; menuLateral();
   app.innerHTML = `<h2>Nova missa</h2>
     <div class="card"><div class="drop">
       <p><b>Escolha o PDF do folheto</b></p>
@@ -249,7 +283,7 @@ async function revisar(linhas, nomeArquivo) {
   const opcaoHtml = (o, i, j) => {
     const m = achar(o);
     return `<div class="imp">
-      <div class="row" style="margin:0"><b class="small">Opção ${j + 1}</b><span class="spacer"></span><button data-a="rmo" data-i="${i}" data-j="${j}" class="danger" style="min-height:32px;font-size:13px">Tirar</button></div>
+      <div class="row" style="margin:0"><b class="small">Opção ${j + 1}</b><span class="spacer"></span><button data-a="rmo" data-i="${i}" data-j="${j}" class="danger" class="sm ghost">Tirar</button></div>
       <label>Nome do canto</label><input data-i="${i}" data-o="${j}" data-f="titulo" value="${esc(o.titulo)}">
       <label>Autor / referência</label><input data-i="${i}" data-o="${j}" data-f="autor" value="${esc(o.autor)}">
       <details><summary class="small">Letra lida do PDF</summary><textarea data-i="${i}" data-o="${j}" data-f="letra">${esc(o.letra)}</textarea></details>
@@ -347,26 +381,25 @@ async function telaMissa(id, deQuem) {
   const outros = reps.map(r => r.user_id).filter(u => u !== db.me.id);
   const desenhar = () => {
     app.classList.toggle('cantor', pref.modo === 'cantor');
-    app.innerHTML = `<h2>${esc(missa.titulo)}</h2>
-      <p class="muted small" style="margin-top:-8px">${fmtData(missa.data)}</p>
-      <div class="row" style="margin-bottom:12px"><label for="quem" style="margin:0">Repertório de</label>
-        <select id="quem" style="width:auto;flex:1"><option value="">Meu (${esc(db.me.nome)})</option>${outros.map(u => `<option value="${u}" ${u === deQuem ? 'selected' : ''}>${esc(nomes[u] || 'alguém')}</option>`).join('')}</select></div>
-      ${meu ? (personalizado ? '<p class="notice">Este é o <b>seu</b> repertório. O que você muda aqui não muda o de mais ninguém.</p>'
-                             : '<p class="notice">Missa como veio do folheto. Escolha as opções, troque ou tire cantos: vira o seu repertório, só seu.</p>')
-            : `<p class="notice">Você está vendo o repertório de <b>${esc(nomes[deQuem] || 'outra pessoa')}</b>. <button data-a="copiar" style="min-height:32px;font-size:13px">Copiar para o meu</button></p>`}
+    app.innerHTML = `<div class="row" style="margin:0 0 12px">
+        <div class="grow" style="flex:1"><h2 style="margin:0;font-size:18px">${esc(missa.titulo)}</h2><span class="muted small">${fmtData(missa.data)}</span></div>
+        ${outros.length ? `<select id="quem" aria-label="Repertório de quem" style="width:auto;max-width:60%;padding:5px 9px;font-size:14px"><option value="">Meu repertório</option>${outros.map(u => `<option value="${u}" ${u === deQuem ? 'selected' : ''}>De ${esc(nomes[u] || 'alguém')}</option>`).join('')}</select>` : ''}</div>
+      ${meu ? '' : `<p class="notice">Repertório de <b>${esc(nomes[deQuem] || 'outra pessoa')}</b>. <button class="sm" data-a="copiar">Copiar para o meu</button></p>`}
       ${rep.map((it, i) => cartao(it, i)).join('') || '<p class="empty">Nenhum canto no repertório.</p>'}
-      ${meu ? `<div class="row"><button data-a="add">+ Adicionar canto</button>${personalizado ? '<button data-a="restaurar">Voltar à missa original</button>' : ''}<span class="spacer"></span>${missa.criada_por === db.me.id ? '<button data-a="apagar" class="danger">Apagar missa</button>' : ''}</div>` : ''}`;
-    $('#quem').onchange = e => { location.hash = e.target.value ? `#/missa/${id}/de/${e.target.value}` : `#/missa/${id}`; };
+      ${meu ? `<div class="foot"><button class="sm" data-a="add">+ Adicionar canto</button>${personalizado ? '<button class="sm ghost" data-a="restaurar">Voltar à missa original</button>' : ''}<span class="spacer"></span>${missa.criada_por === db.me.id ? '<button class="sm ghost danger" data-a="apagar">Apagar missa</button>' : ''}</div>
+        <p class="notice" style="margin-top:10px">O que você muda aqui vale só para você.</p>` : ''}`;
+    const q = $('#quem'); if (q) q.onchange = e => { location.hash = e.target.value ? `#/missa/${id}/de/${e.target.value}` : `#/missa/${id}`; };
+    menuLateral(rep.map(it => ({ momento: it.momento, titulo: cantos.get(it.opcoes[it.escolha] ?? it.opcoes[0])?.titulo || '' })));
   };
 
   const cartao = (it, i) => {
     const cid = it.opcoes[it.escolha] ?? it.opcoes[0];
     const c = cantos.get(cid), st = tons[cid] || 0;
+    const opcoes = it.opcoes.length > 1 ? `<div class="seg">${it.opcoes.map((o, j) => `<button data-a="opt" data-j="${j}" aria-pressed="${j === it.escolha}" title="${esc(cantos.get(o)?.titulo || '')}">Opção ${j + 1}</button>`).join('')}</div>` : '';
     return `<section class="card song" data-i="${i}">
-      <div class="hd"><div class="grow"><div class="mom">${esc(it.momento)}</div><h3>${esc(c?.titulo || '—')}</h3>${c?.autor ? `<div class="sub">${esc(c.autor)}</div>` : ''}</div>
+      <div class="hd"><div class="grow"><div class="mom">${esc(it.momento)}</div><h3>${esc(c?.titulo || '—')}</h3>${c?.autor && !ehReferencia(c.autor) ? `<div class="sub">${esc(c.autor)}</div>` : ''}</div>
         ${meu ? `<div class="menu"><button data-a="menu" aria-label="Mais opções" aria-expanded="false">⋯</button></div>` : ''}</div>
-      ${it.opcoes.length > 1 ? `<div class="opts">${it.opcoes.map((o, j) => `<button data-a="opt" data-j="${j}" aria-pressed="${j === it.escolha}" title="${esc(cantos.get(o)?.titulo || '')}">Opção ${j + 1}</button>`).join('')}</div>` : ''}
-      ${ferramentasTom(c, st)}
+      ${barra(c, st, opcoes)}
       ${corpoCanto(c, st)}
     </section>`;
   };
@@ -430,7 +463,7 @@ function escolherMomento() {
 
 // ---------- biblioteca ----------
 async function telaBiblioteca() {
-  titulo('Biblioteca'); ferramentas(false); rerender = () => {};
+  titulo('Biblioteca'); ferramentas(false); rerender = () => {}; menuLateral();
   const lib = await db.listCantos();
   const q0 = sessionStorage.getItem('bibq') || '';
   app.innerHTML = `${abas('bib')}
@@ -454,7 +487,7 @@ async function telaCanto(id) {
   if (!c) { app.innerHTML = '<p class="empty">Canto não encontrado.</p>'; return; }
   const tons = id === 'novo' ? {} : await db.getTons();
   let editando = id === 'novo';
-  titulo(c.titulo || 'Novo canto'); ferramentas(true);
+  titulo(c.titulo || 'Novo canto'); ferramentas(true); menuLateral();
 
   const desenhar = () => {
     app.classList.toggle('cantor', pref.modo === 'cantor');
@@ -469,9 +502,9 @@ async function telaCanto(id) {
       return;
     }
     const st = tons[c.id] || 0;
-    app.innerHTML = `<section class="card song"><div class="hd"><div class="grow"><h3>${esc(c.titulo)}</h3>${c.autor ? `<div class="sub">${esc(c.autor)}</div>` : ''}</div><button data-a="editar">Editar</button></div>
-      ${ferramentasTom(c, st)}${corpoCanto(c, st)}</section>
-      <div class="row"><a class="btn" href="#/biblioteca">‹ Biblioteca</a></div>`;
+    app.innerHTML = `<section class="card song"><div class="hd"><div class="grow"><h3>${esc(c.titulo)}</h3>${c.autor && !ehReferencia(c.autor) ? `<div class="sub">${esc(c.autor)}</div>` : ''}</div><button class="sm ghost" data-a="editar">Editar</button></div>
+      ${barra(c, st)}${corpoCanto(c, st)}</section>
+      <div class="foot"><a class="btn sm" href="#/biblioteca">‹ Biblioteca</a></div>`;
   };
   rerender = desenhar;
   desenhar();
