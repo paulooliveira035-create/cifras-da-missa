@@ -1,7 +1,7 @@
 // Acesso aos dados. Usa o Supabase quando config.js está preenchido;
 // senão, um modo demonstração que guarda tudo no próprio aparelho.
-import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js?v=4';
-import { norm } from './parse.js?v=4';
+import { SUPABASE_URL, SUPABASE_ANON_KEY } from '../config.js?v=5';
+import { norm } from './parse.js?v=5';
 
 export const DEMO = !SUPABASE_URL || !SUPABASE_ANON_KEY;
 
@@ -60,6 +60,31 @@ export async function trocarSenha(password) {
 export async function sair() { if (!DEMO) await sb.auth.signOut(); me = null; }
 
 const ok = ({ data, error }) => { if (error) throw error; return data; };
+
+// ---------- link de leitura (sem login) ----------
+const novoToken = () => {
+  const abc = 'abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789', b = new Uint8Array(14);
+  crypto.getRandomValues(b);
+  return [...b].map(x => abc[x % abc.length]).join('');
+};
+export async function getLink(missaId) {
+  if (DEMO) return null;
+  return ok(await sb.from('links').select('token').eq('missa_id', missaId).eq('user_id', me.id).maybeSingle())?.token || null;
+}
+export async function criarLink(missaId) {
+  const atual = await getLink(missaId);
+  if (atual) return atual;
+  const token = novoToken();
+  ok(await sb.from('links').insert({ token, missa_id: missaId, user_id: me.id }));
+  return token;
+}
+export async function desligarLink(missaId) {
+  ok(await sb.from('links').delete().eq('missa_id', missaId).eq('user_id', me.id));
+}
+// Funciona sem login: devolve só a missa daquele link
+export async function missaPublica(token) {
+  return ok(await sb.rpc('missa_publica', { p_token: token }));
+}
 
 // ---------- perfis ----------
 export async function setNome(nome) {

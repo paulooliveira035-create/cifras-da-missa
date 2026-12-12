@@ -113,3 +113,45 @@ create policy rep_apagar on repertorios for delete to authenticated using (user_
 drop policy if exists tons_tudo on tons;
 create policy tons_tudo on tons for all to authenticated
   using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- ===== Link de leitura (sem login) =====
+-- Cada pessoa pode gerar um link para a sua versão de uma missa.
+-- Quem abre o link só lê aquela missa; nada mais fica aberto.
+create table if not exists links (
+  token text primary key check (length(token) >= 12),
+  missa_id uuid not null references missas(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  criado_em timestamptz not null default now(),
+  unique (missa_id, user_id)
+);
+revoke all on links from anon;
+grant select, insert, delete on links to authenticated;
+alter table links enable row level security;
+drop policy if exists links_dono on links;
+create policy links_dono on links for all to authenticated
+  using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+-- Devolve só a missa do link: título, data, cantos (na escolha de quem compartilhou) e os tons dessa pessoa
+create or replace function public.missa_publica(p_token text) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare
+  l links; m missas; it jsonb; ids uuid[];
+begin
+  if p_token is null or length(p_token) < 12 then return null; end if;
+  select * into l from links where token = p_token;
+  if not found then return null; end if;
+  select * into m from missas where id = l.missa_id;
+  if not found then return null; end if;
+  select r.itens into it from repertorios r where r.missa_id = m.id and r.user_id = l.user_id;
+  it := coalesce(it, m.itens);
+  select coalesce(array_agg(distinct (x #>> '{}')::uuid), '{}') into ids
+    from jsonb_path_query(it, '$[*].opcoes[*]') x;
+  return json_build_object(
+    'titulo', m.titulo, 'data', m.data, 'itens', it,
+    'cantos', (select coalesce(json_agg(json_build_object('id', c.id, 'titulo', c.titulo, 'autor', c.autor, 'letra', c.letra, 'cifra', c.cifra)), '[]'::json)
+               from cantos c where c.id = any(ids)),
+    'tons', (select coalesce(json_object_agg(t.canto_id, t.semitons), '{}'::json)
+             from tons t where t.user_id = l.user_id and t.canto_id = any(ids)));
+end $$;
+revoke all on function public.missa_publica(text) from public;
+grant execute on function public.missa_publica(text) to anon, authenticated;

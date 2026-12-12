@@ -1,6 +1,6 @@
-import * as db from './db.js?v=4';
-import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=4';
-import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=4';
+import * as db from './db.js?v=5';
+import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=5';
+import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=5';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -56,11 +56,11 @@ function abrirMenu(abrir) {
   hamb.setAttribute('aria-expanded', abrir);
   if (abrir) drawer.querySelector('a,button')?.focus();
 }
-function menuLateral(itens = []) {
-  hamb.hidden = !db.me;
+function menuLateral(itens = [], publico = false) {
+  hamb.hidden = !db.me && !publico;
   drawer.innerHTML = (itens.length ? `<div class="dh">Cantos da missa</div>${itens.map((x, i) =>
-    `<button data-ir="${i}">${esc(x.momento)}<small>${esc(x.titulo)}</small></button>`).join('')}<hr>` : '')
-    + `<div class="dh">Ir para</div><a href="#/">Missas</a><a href="#/biblioteca">Biblioteca de cantos</a><a href="#/nova">Nova missa (enviar PDF)</a>`;
+    `<button data-ir="${i}">${esc(x.momento)}<small>${esc(x.titulo)}</small></button>`).join('')}` : '')
+    + (publico ? '' : `${itens.length ? '<hr>' : ''}<div class="dh">Ir para</div><a href="#/">Missas</a><a href="#/biblioteca">Biblioteca de cantos</a><a href="#/nova">Nova missa (enviar PDF)</a>`);
 }
 hamb.onclick = () => abrirMenu(drawer.hidden);
 shade.onclick = () => abrirMenu(false);
@@ -148,7 +148,7 @@ const linkCifra = c => 'https://www.google.com/search?q=' + encodeURIComponent(`
 const linkYt = c => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.titulo} ${autorBusca(c.autor)} canto missa`);
 
 // ---------- corpo de um canto (cifra ou letra) ----------
-function corpoCanto(c, st) {
+function corpoCanto(c, st, leitura = false) {
   if (!c) return `<p class="empty">Canto não encontrado na biblioteca.</p>`;
   if (pref.modo === 'cantor') {
     const l = c.letra || lyricsFromCifra(c.cifra);
@@ -157,20 +157,21 @@ function corpoCanto(c, st) {
   if (c.cifra) {
     return `<pre class="cifra">${renderCifra(c.cifra, st).map(l => (l.chord ? `<span class="c">${esc(l.text)}</span>` : esc(l.text))).join('\n')}</pre>`;
   }
+  if (leitura) return c.letra ? `<p class="letra fromPdf">${esc(c.letra)}</p>` : '<p class="empty">Ainda sem cifra.</p>';
   return `<p class="empty"><b>Sem cifra ainda.</b> Procure no Cifra Club, copie e toque em “Colar cifra”. Depois ela aparece aqui para todo mundo.</p>
     ${c.letra ? `<p class="letra fromPdf">${esc(c.letra)}</p>` : ''}
     <div class="links"><a href="${linkCifra(c)}" target="_blank" rel="noopener">Procurar no Cifra Club</a><a href="${linkYt(c)}" target="_blank" rel="noopener">Ouvir no YouTube</a></div>`;
 }
 
 // Barra compacta: opções (se houver) + tom + editar cifra
-function barra(c, st, opcoes = '') {
+function barra(c, st, opcoes = '', leitura = false) {
   let tom = '';
-  if (c && !c.cifra) tom = `<span class="spacer"></span><button class="main sm ed" data-a="cifra">Colar cifra</button>`;
+  if (c && !c.cifra) tom = leitura ? '' : `<span class="spacer"></span><button class="main sm ed" data-a="cifra">Colar cifra</button>`;
   else if (c) {
     const k = keyOf(c.cifra, st);
     tom = `<span class="tom"><button data-a="tom" data-d="-1" aria-label="Descer meio tom">−</button><span class="key" title="Tom">${esc(k.atual || '?')}</span><button data-a="tom" data-d="1" aria-label="Subir meio tom">+</button></span>`
       + (st ? `<button class="sm ghost ed" data-a="tom0" title="Voltar ao tom original">Original (${esc(k.original)})</button>` : '')
-      + `<span class="spacer"></span><button class="sm ghost ed" data-a="cifra" aria-label="Editar cifra" title="Editar cifra">✎</button>`;
+      + (leitura ? '' : `<span class="spacer"></span><button class="sm ghost ed" data-a="cifra" aria-label="Editar cifra" title="Editar cifra">✎</button>`);
   }
   if (pref.modo === 'cantor' && !opcoes) return '';
   return `<div class="bar">${opcoes}${pref.modo === 'cantor' ? '' : tom}</div>`;
@@ -383,6 +384,7 @@ async function telaMissa(id, deQuem) {
     app.classList.toggle('cantor', pref.modo === 'cantor');
     app.innerHTML = `<div class="row" style="margin:0 0 12px">
         <div class="grow" style="flex:1"><h2 style="margin:0;font-size:18px">${esc(missa.titulo)}</h2><span class="muted small">${fmtData(missa.data)}</span></div>
+        ${meu ? '<button class="sm" data-a="compartilhar" title="Link para ver sem login">Compartilhar</button>' : ''}
         ${outros.length ? `<select id="quem" aria-label="Repertório de quem" style="width:auto;max-width:60%;padding:5px 9px;font-size:14px"><option value="">Meu repertório</option>${outros.map(u => `<option value="${u}" ${u === deQuem ? 'selected' : ''}>De ${esc(nomes[u] || 'alguém')}</option>`).join('')}</select>` : ''}</div>
       ${meu ? '' : `<p class="notice">Repertório de <b>${esc(nomes[deQuem] || 'outra pessoa')}</b>. <button class="sm" data-a="copiar">Copiar para o meu</button></p>`}
       ${rep.map((it, i) => cartao(it, i)).join('') || '<p class="empty">Nenhum canto no repertório.</p>'}
@@ -441,6 +443,7 @@ async function telaMissa(id, deQuem) {
         if (!confirm('Voltar à missa como veio do folheto? Suas mudanças nesta missa somem (os tons continuam).')) return;
         await db.deleteRepertorio(id); rep = base(); personalizado = false; await carregar();
       }
+      else if (a === 'compartilhar') { await compartilhar(id, missa.titulo); return; }
       else if (a === 'copiar') {
         rep = JSON.parse(JSON.stringify(rep));
         const eu = await db.getRepertorio(id, db.me.id);
@@ -528,13 +531,96 @@ async function telaCanto(id) {
   };
 }
 
+// ---------- compartilhar: link de leitura sem login ----------
+const urlVer = token => location.origin + location.pathname + '#/ver/' + token;
+async function compartilhar(missaId, tituloMissa) {
+  let token = await db.getLink(missaId);
+  const corpo = () => token
+    ? `<h3>Link para ver sem login</h3>
+       <p class="muted small">Quem abrir este link vê <b>a sua versão</b> desta missa (as opções e os tons que você escolheu), sem precisar de login. Só lê: não muda nada no app. O que você mudar aqui aparece lá na hora.</p>
+       <input id="lk" readonly value="${esc(urlVer(token))}" onclick="this.select()">
+       <div class="row"><button class="main" data-a="copiar">Copiar link</button><a class="btn" data-a="zap" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(tituloMissa + ' – cantos e cifras: ' + urlVer(token))}">Mandar no WhatsApp</a><span class="spacer"></span><button class="sm ghost danger" data-a="desligar">Desligar link</button></div>
+       <div class="row end"><button data-x>Fechar</button></div>`
+    : `<h3>Link para ver sem login</h3>
+       <p class="muted small">Cria um link desta missa para mandar no grupo. Quem abrir vê os cantos, troca o tom e usa o modo Letra no próprio celular, sem login e sem mexer em nada. Só esta missa fica visível. Se precisar, você desliga o link depois.</p>
+       <div class="row end"><button data-x>Cancelar</button><button class="main" data-a="criar">Criar link</button></div>`;
+  return modal(corpo(), async (e, fechar) => {
+    const b = e.target.closest('[data-a],[data-x]'); if (!b) return;
+    if (b.dataset.x !== undefined) return fechar(null);
+    try {
+      const a = b.dataset.a;
+      if (a === 'criar') { token = await db.criarLink(missaId); }
+      else if (a === 'copiar') {
+        try { await navigator.clipboard.writeText(urlVer(token)); toast('Link copiado.'); }
+        catch { $('#lk').select(); toast('Toque e segure no link para copiar.'); }
+        return;
+      }
+      else if (a === 'zap') return;
+      else if (a === 'desligar') {
+        if (!confirm('Desligar o link? Quem tiver o link antigo não consegue mais abrir. Você pode criar outro depois.')) return;
+        await db.desligarLink(missaId); token = null; toast('Link desligado.');
+      }
+      $('#modal .box').innerHTML = corpo();
+    } catch (er) { erro(er); }
+  });
+}
+
+// ---------- ver pelo link (sem login, só leitura) ----------
+async function telaVer(token) {
+  app.innerHTML = '<p class="loading">Carregando…</p>';
+  const m = await db.missaPublica(token);
+  if (!m) {
+    titulo(''); ferramentas(false); menuLateral([], true); hamb.hidden = true;
+    app.innerHTML = '<div class="card" style="max-width:460px;margin:30px auto"><h3>Link indisponível</h3><p class="muted">Este link foi desligado ou está incompleto. Peça o link novo para quem enviou.</p></div>';
+    return;
+  }
+  const cantos = new Map(m.cantos.map(c => [c.id, c]));
+  const chave = 'ver_' + token;
+  const local = (() => { try { return JSON.parse(localStorage.getItem(chave)) || {}; } catch { return {}; } })();
+  const esc_ = local.escolha || {}, tl = local.tons || {};
+  const guardar = () => localStorage.setItem(chave, JSON.stringify({ escolha: esc_, tons: tl }));
+  const itens = m.itens.map((it, i) => ({ ...it, escolha: esc_[i] ?? it.escolha ?? 0 }));
+  const tom = cid => tl[cid] ?? m.tons[cid] ?? 0;
+  titulo(m.titulo); ferramentas(true);
+
+  const desenhar = () => {
+    app.classList.toggle('cantor', pref.modo === 'cantor');
+    app.innerHTML = `<div class="row" style="margin:0 0 12px"><div style="flex:1"><h2 style="margin:0;font-size:18px">${esc(m.titulo)}</h2><span class="muted small">${fmtData(m.data)}</span></div></div>
+      ${itens.map((it, i) => {
+        const cid = it.opcoes[it.escolha] ?? it.opcoes[0], c = cantos.get(cid), st = tom(cid);
+        const opcoes = it.opcoes.length > 1 ? `<div class="seg">${it.opcoes.map((o, j) => `<button data-a="opt" data-j="${j}" aria-pressed="${j === it.escolha}">Opção ${j + 1}</button>`).join('')}</div>` : '';
+        return `<section class="card song" data-i="${i}">
+          <div class="mom">${esc(it.momento)}</div><h3>${esc(c?.titulo || '—')}</h3>${c?.autor && !ehReferencia(c.autor) ? `<div class="sub">${esc(c.autor)}</div>` : ''}
+          ${barra(c, st, opcoes, true)}${corpoCanto(c, st, true)}</section>`;
+      }).join('')}
+      <p class="notice" style="text-align:center;margin-top:16px">Só para ver. O tom e as opções que você muda ficam só neste celular.</p>`;
+    menuLateral(itens.map(it => ({ momento: it.momento, titulo: cantos.get(it.opcoes[it.escolha] ?? it.opcoes[0])?.titulo || '' })), true);
+  };
+  rerender = desenhar;
+  desenhar();
+
+  app.onclick = e => {
+    const b = e.target.closest('button[data-a]'); if (!b) return;
+    const i = +b.closest('.song').dataset.i, it = itens[i], a = b.dataset.a;
+    const cid = it.opcoes[it.escolha] ?? it.opcoes[0];
+    if (a === 'opt') { it.escolha = esc_[i] = +b.dataset.j; }
+    if (a === 'tom') tl[cid] = normSt(tom(cid) + Number(b.dataset.d));
+    if (a === 'tom0') tl[cid] = 0;
+    guardar(); desenhar();
+  };
+}
+
 // =====================================================================
 // Rotas
 // =====================================================================
 async function rota() {
   app.onclick = null; app.classList.remove('cantor');
-  if (!db.me) return telaLogin();
   const p = location.hash.replace(/^#\/?/, '').split('/');
+  if (p[0] === 'ver' && p[1]) {
+    try { return await telaVer(p[1]); }
+    catch (er) { erro(er); app.innerHTML = '<p class="empty">Não consegui abrir. Confira a internet e tente de novo.</p>'; return; }
+  }
+  if (!db.me) return telaLogin();
   try {
     if (p[0] === 'nova') return telaNova();
     if (p[0] === 'missa' && p[1]) return await telaMissa(p[1], p[2] === 'de' ? p[3] : null);
