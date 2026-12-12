@@ -28,14 +28,24 @@ const HEADERS = [
 ];
 
 // Partes do folheto que não são canto: encerram o canto anterior
-const STOPS = /^(1a |2a |primeira |segunda )?leitura\b|^evangelho\b|^homilia\b|^profissao de fe\b|^creio\b|^oracao\b|^preces\b|^prefacio\b|^ritos? (iniciais|finais)\b|^liturgia (da palavra|eucaristica)\b|^bencao\b|^saudacao\b|^antifona\b|^oferta(s)? (das|dos)|^comentario\b|^avisos\b|^leitura do\b/;
+const STOPS = /^(1a |2a |primeira |segunda )?leitura\b|^evangelho\b|^homilia\b|^profissao de fe\b|^creio\b|^oracao\b|^preces\b|^prefacio\b|^ritos? (iniciais|finais)\b|^liturgia (da palavra|eucaristica)\b|^bencao\b|^saudacao\b|^antifona\b|^oferta(s)? (das|dos)|^comentario\b|^avisos\b|^leitura do\b|^liturgia semanal\b|^rito da comunhao\b|^ritos? da paz\b|^abraco da paz\b|^abc liturgico\b|^servico realizado\b|^responsavel\b/;
+// Falas do sacerdote, do comentarista e do leitor ("S. ...", "A. ...", "L. ...") não são canto
+const FALAS = /^(S|A|L|P|D)\.\s?\S/;
+const dialogo = l => /^(S|A|L|P|D|T)\.\s?\S/.test(l);
 
 const OPCAO = /^(ou|opcao \d|\d a? opcao|outra opcao|ou ainda)$/;
 const AUTOR = /^\(?\s*(l\s*e\s*m\b|l e m\b|l m\b|letra( e musica)?\b|musica\b|autor|comp\b|compositor|l\s|m\s)/;
 
-const isUpper = s => { const l = s.replace(/[^A-Za-zÀ-ÿ]/g, ''); return l.length > 2 && l === l.toUpperCase(); };
+const isUpper = s => { const l = s.replace(/\([^)]*\)/g, '').replace(/[^A-Za-zÀ-ÿ]/g, ''); return l.length > 2 && l === l.toUpperCase(); };
+
+// "12. APRESENTAÇÃO DOS DONS" -> "APRESENTAÇÃO DOS DONS" (só títulos em maiúsculas, não versos "1. O Senhor...")
+const semNumero = line => {
+  const m = line.match(/^\d{1,2}\s*[.)-]\s*(.+)$/);
+  return m && isUpper(m[1].split(/[:–—]/)[0]) ? m[1] : line;
+};
 
 function header(line) {
+  line = semNumero(line);
   if (!norm(line) || line.length > 110) return null;
   // "CANTO DE ENTRADA: Título" ou "Canto de entrada – Título"
   const sep = line.match(/^(.*?)\s*(?::|\s[-–—]\s|[–—])\s*(.+)$/);
@@ -64,7 +74,7 @@ export function segment(lines) {
   for (let raw of lines) {
     const line = raw.replace(/\s+/g, ' ').trim();
     const n = norm(line);
-    if (/^\d{1,3}$/.test(n) || /^(www|https?)\b/.test(n)) continue;
+    if (/^\d{1,3}$/.test(n) || /^(www|https?)\b/.test(n) || /\d{1,2}\/\d{1,2}\/\d{4}/.test(line)) continue;
 
     const h = header(line);
     if (h) {
@@ -80,11 +90,13 @@ export function segment(lines) {
       }
       continue;
     }
-    if (STOPS.test(n) && n.length < 80) { fechar(); continue; }
+    const ns = norm(semNumero(line));
+    if ((STOPS.test(ns) && ns.length < 80) || FALAS.test(line)) { fechar(); continue; }
     if (!song) continue;
     if (OPCAO.test(n)) { if (song.linhas.length || song.titulo) novaOpcao(); continue; }
-    if (!song.autor && AUTOR.test(n) && line.length < 90 && (/[:.]/.test(line) || /^\(/.test(line))) {
-      song.autor = line.replace(/^\(|\)$/g, '').trim();
+    const entre = /^[\[(].{2,90}[\])]$/.test(line);
+    if (!song.autor && line.length < 100 && (entre || (AUTOR.test(n) && /[:.]/.test(line)))) {
+      song.autor = line.replace(/^[\[(]|[\])]$/g, '').trim();
       continue;
     }
     song.linhas.push(line);
@@ -92,7 +104,11 @@ export function segment(lines) {
 
   return out.map(c => ({
     momento: c.momento,
-    opcoes: c.opcoes.map(s => {
+    // opção que é só diálogo rezado (ex.: ato penitencial falado) não é canto
+    opcoes: c.opcoes.filter(s => {
+      const ls = s.linhas.filter(l => l.trim());
+      return !ls.length || ls.filter(dialogo).length / ls.length < 0.5;
+    }).map(s => {
       const letra = s.linhas.join('\n').replace(/\n{3,}/g, '\n\n').trim();
       // Salmo: "Sl 145" vai para a referência e o refrão vira o título
       if (/^sl\s*\d/i.test(s.titulo)) return { titulo: tituloDe(letra) || s.titulo, autor: s.autor || s.titulo, letra };
@@ -112,10 +128,11 @@ function tituloDe(letra) {
 // Título e data da missa a partir do começo do folheto
 export function cabecalho(lines, nomeArquivo = '') {
   const topo = lines.slice(0, 40).map(l => l.trim()).filter(Boolean);
+  const longe = lines.slice(0, 250).map(l => l.trim()).filter(Boolean);
   const t = topo.find(l => /domingo|solenidade|festa|missa|natal|p[aá]scoa|pentecostes|quarta-feira de cinzas/i.test(l) && l.length < 90);
   let data = null;
   const meses = ['janeiro','fevereiro','marco','abril','maio','junho','julho','agosto','setembro','outubro','novembro','dezembro'];
-  for (const l of topo) {
+  for (const l of longe) {
     let m = l.match(/(\d{1,2})\/(\d{1,2})\/(\d{2,4})/);
     if (m) { data = iso(m[3], m[2], m[1]); break; }
     m = norm(l).match(/(\d{1,2}) de ([a-z]+) de (\d{4})/);
@@ -148,13 +165,31 @@ function linhasDaPagina(items, width) {
   // 1) pedaços na mesma altura viram segmentos; um vão grande separa segmentos
   const its = items.filter(i => i.str.trim() || i.hasEOL)
     .map(i => ({ x: i.transform[4], y: i.transform[5], w: i.width, h: Math.abs(i.transform[3]) || 10, s: i.str }))
+    .filter(i => i.s.trim())
     .sort((a, b) => b.y - a.y || a.x - b.x);
+  if (!its.length) return [];
+
+  // 1) colunas: faixas verticais onde quase não há texto (medido nos pedaços originais,
+  //    antes de juntar, para o vão entre colunas não sumir)
+  const W = Math.ceil(width) + 1, cov = new Array(W).fill(0);
+  for (const s of its) for (let x = Math.max(0, Math.floor(s.x)); x < Math.min(W, Math.ceil(s.x + s.w)); x++) cov[x]++;
+  const lim = Math.max(1, Math.round(its.length * 0.03));
+  const minX = Math.floor(Math.min(...its.map(s => s.x))), maxX = Math.ceil(Math.max(...its.map(s => s.x + s.w)));
+  const cortes = [];
+  let ini = -1;
+  for (let x = minX; x <= maxX; x++) {
+    const vazio = cov[x] < lim;
+    if (vazio && ini < 0) ini = x;
+    if (!vazio && ini >= 0) { if (x - ini >= 6 && ini - minX > 40 && maxX - x > 40) cortes.push((ini + x) / 2); ini = -1; }
+  }
+  const colX = x => cortes.filter(c => x >= c).length;
+
+  // 2) pedaços na mesma altura e na mesma coluna viram segmentos
   const segs = [];
   for (const it of its) {
-    if (!it.s.trim()) continue;
     const last = segs[segs.length - 1];
     const tol = Math.max(2, it.h * 0.4);
-    if (last && Math.abs(last.y - it.y) <= tol && it.x - last.x1 < Math.max(18, it.h * 1.6) && it.x >= last.x0) {
+    if (last && Math.abs(last.y - it.y) <= tol && it.x - last.x1 < Math.max(18, it.h * 1.6) && it.x >= last.x0 && colX(it.x) === colX(last.x0)) {
       const gap = it.x - last.x1;
       last.s += (gap > it.h * 0.15 && !last.s.endsWith(' ') && !it.s.startsWith(' ') ? ' ' : '') + it.s;
       last.x1 = Math.max(last.x1, it.x + it.w);
@@ -162,21 +197,7 @@ function linhasDaPagina(items, width) {
       segs.push({ x0: it.x, x1: it.x + it.w, y: it.y, h: it.h, s: it.s });
     }
   }
-  if (!segs.length) return [];
-
-  // 2) colunas: faixas verticais onde quase não há texto
-  const W = Math.ceil(width) + 1, cov = new Array(W).fill(0);
-  for (const s of segs) for (let x = Math.max(0, Math.floor(s.x0)); x < Math.min(W, Math.ceil(s.x1)); x++) cov[x]++;
-  const lim = Math.max(1, Math.round(segs.length * 0.03));
-  const minX = Math.floor(Math.min(...segs.map(s => s.x0))), maxX = Math.ceil(Math.max(...segs.map(s => s.x1)));
-  const cortes = [];
-  let ini = -1;
-  for (let x = minX; x <= maxX; x++) {
-    const vazio = cov[x] < lim;
-    if (vazio && ini < 0) ini = x;
-    if (!vazio && ini >= 0) { if (x - ini >= 10) cortes.push((ini + x) / 2); ini = -1; }
-  }
-  const col = s => cortes.filter(c => s.x0 >= c).length;
+  const col = s => colX(s.x0);
   segs.sort((a, b) => col(a) - col(b) || b.y - a.y || a.x0 - b.x0);
 
   // 3) segmentos da mesma coluna e mesma altura viram uma linha

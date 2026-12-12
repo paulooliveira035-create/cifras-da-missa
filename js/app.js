@@ -1,6 +1,6 @@
-import * as db from './db.js';
-import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js';
-import { renderCifra, lyricsFromCifra, keyOf, normSt } from './chords.js';
+import * as db from './db.js?v=2';
+import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=2';
+import { renderCifra, lyricsFromCifra, keyOf, normSt } from './chords.js?v=2';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -96,21 +96,28 @@ async function escolherCanto(tituloModal = 'Escolher canto') {
 // Colar ou editar a cifra de um canto (vale para todos)
 async function editarCifra(canto) {
   const html = `<h3>Cifra · ${esc(canto.titulo)}</h3>
-    <p class="muted small">Cole a cifra copiada do site (acordes em cima da letra). Ela fica na biblioteca e serve para todo mundo.</p>
-    <textarea id="cf" aria-label="Cifra">${esc(canto.cifra)}</textarea>
+    <p class="muted small">1) Toque em <b>Procurar no Cifra Club</b>. 2) Lá, copie a cifra (acordes em cima da letra). 3) Volte aqui e toque em <b>Colar o que copiei</b>. Ela fica na biblioteca e serve para todo mundo.</p>
     <div class="links"><a href="${linkCifra(canto)}" target="_blank" rel="noopener">Procurar no Cifra Club</a><a href="${linkYt(canto)}" target="_blank" rel="noopener">Ouvir no YouTube</a></div>
-    <div class="row end"><button data-x>Cancelar</button><button class="main" data-ok>Salvar cifra</button></div>`;
+    <textarea id="cf" aria-label="Cifra" placeholder="A cifra aparece aqui">${esc(canto.cifra)}</textarea>
+    <div class="row end"><button data-colar>Colar o que copiei</button><button data-x>Cancelar</button><button class="main" data-ok>Salvar cifra</button></div>`;
   return modal(html, async (e, fechar) => {
     const b = e.target.closest('button'); if (!b) return;
     if (b.dataset.x !== undefined) return fechar(null);
+    if (b.dataset.colar !== undefined) {
+      try { const t = await navigator.clipboard.readText(); if (t.trim()) $('#cf').value = t; else toast('Nada copiado ainda.'); }
+      catch { toast('Toque e segure na caixa e escolha “Colar”.'); $('#cf').focus(); }
+      return;
+    }
     if (b.dataset.ok !== undefined) {
       try { const c = await db.saveCanto({ ...canto, cifra: $('#cf').value }); toast('Cifra salva.'); fechar(c); } catch (er) { erro(er); }
     }
   });
 }
 
-const linkCifra = c => 'https://www.google.com/search?q=' + encodeURIComponent(`cifra ${c.titulo} ${c.autor || ''} site:cifraclub.com.br`);
-const linkYt = c => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.titulo} ${c.autor || ''} canto missa`);
+// "L e M: Reginaldo Veloso" / "L: Fulano / M: Beltrano" -> nomes só; referência bíblica fica de fora
+const autorBusca = a => /\d+,\d/.test(a || '') ? '' : (a || '').replace(/\b(L\s*e\s*M|L|M)\s*:/gi, ' ').replace(/[\/\[\]()]/g, ' ').replace(/\s+/g, ' ').trim();
+const linkCifra = c => 'https://www.google.com/search?q=' + encodeURIComponent(`cifra ${c.titulo} ${autorBusca(c.autor)} site:cifraclub.com.br`);
+const linkYt = c => 'https://www.youtube.com/results?search_query=' + encodeURIComponent(`${c.titulo} ${autorBusca(c.autor)} canto missa`);
 
 // ---------- corpo de um canto (cifra ou letra) ----------
 function corpoCanto(c, st) {
