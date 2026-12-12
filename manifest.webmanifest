@@ -1,0 +1,9 @@
+{
+  "name": "Cifras da Missa",
+  "short_name": "Cifras",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f3f6fb",
+  "theme_color": "#1f3f7a",
+  "icons": [{ "src": "icon.svg", "sizes": "any", "type": "image/svg+xml" }]
+}
