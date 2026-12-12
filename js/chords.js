@@ -11,7 +11,7 @@ const core = t => t.replace(/^[(\[]+/, '').replace(/[)\]|*,.]+$/, '');
 export const isChord = t => CH.test(core(t));
 
 export function isChordLine(l) {
-  const tk = l.trim().split(/\s+/).filter(Boolean);
+  const tk = clean(l).trim().split(/\s+/).filter(Boolean);
   if (!tk.length) return false;
   let n = 0;
   for (const t of tk) {
@@ -46,7 +46,7 @@ export function transposeLine(l, st, flat) {
 }
 
 function firstChord(txt) {
-  for (const l of txt.split('\n')) {
+  for (const l of clean(txt).split('\n')) {
     if (isChordLine(l)) for (const t of l.trim().split(/\s+/)) if (isChord(t)) return core(t);
   }
   return '';
@@ -86,6 +86,9 @@ export function lyricsFromCifra(cifra) {
     .join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
-const clean = t => (t || '').replace(/\r/g, '').replace(/\t/g, '    ');
+// Texto copiado de sites vem com caracteres invisíveis (espaço de largura zero, espaço fixo)
+const INVIS = new RegExp('[\\u200B-\\u200F\\u2060\\uFEFF\\u00AD]', 'g');
+const ESPACOS = new RegExp('[\\u00A0\\u2000-\\u200A\\u202F\\u205F\\u3000]', 'g');
+export const clean = t => (t || '').replace(/\r/g, '').replace(/\t/g, '    ').replace(INVIS, '').replace(ESPACOS, ' ');
 
 export const normSt = st => ((((st + 6) % 12) + 12) % 12) - 6;

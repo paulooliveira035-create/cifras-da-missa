@@ -1,6 +1,6 @@
 import * as db from './db.js?v=2';
 import { segment, cabecalho, linhasDoPdf, norm, MOMENTOS } from './parse.js?v=2';
-import { renderCifra, lyricsFromCifra, keyOf, normSt } from './chords.js?v=2';
+import { renderCifra, lyricsFromCifra, keyOf, normSt, clean } from './chords.js?v=3';
 
 const $ = (s, el = document) => el.querySelector(s);
 const app = $('#app');
@@ -109,7 +109,7 @@ async function editarCifra(canto) {
       return;
     }
     if (b.dataset.ok !== undefined) {
-      try { const c = await db.saveCanto({ ...canto, cifra: $('#cf').value }); toast('Cifra salva.'); fechar(c); } catch (er) { erro(er); }
+      try { const c = await db.saveCanto({ ...canto, cifra: clean($('#cf').value) }); toast('Cifra salva.'); fechar(c); } catch (er) { erro(er); }
     }
   });
 }
@@ -483,7 +483,7 @@ async function telaCanto(id) {
       if (a === 'editar') { editando = true; }
       else if (a === 'cancelar') { if (!c.id) { history.back(); return; } editando = false; }
       else if (a === 'salvar') {
-        const novo = { ...c, titulo: $('#ct').value.trim(), autor: $('#ca').value.trim(), cifra: $('#cc').value, letra: $('#cl').value };
+        const novo = { ...c, titulo: $('#ct').value.trim(), autor: $('#ca').value.trim(), cifra: clean($('#cc').value), letra: $('#cl').value };
         if (!novo.titulo) { toast('Dê um nome ao canto.'); return; }
         c = await db.saveCanto(novo); editando = false; titulo(c.titulo); toast('Canto salvo.');
         if (id === 'novo') { history.replaceState(null, '', '#/canto/' + c.id); }
